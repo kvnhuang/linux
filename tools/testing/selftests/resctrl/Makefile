@@ -5,7 +5,7 @@ CFLAGS += $(KHDR_INCLUDES)
 
 TEST_GEN_PROGS := resctrl_tests
 
-LOCAL_HDRS += $(wildcard *.h)
+LOCAL_HDRS += $(wildcard *.h) ../filesystems/wrappers.h
 
 include ../lib.mk
 CFLAGS += -I$(top_srcdir)/tools/include

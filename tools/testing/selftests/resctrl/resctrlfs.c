@@ -10,8 +10,10 @@
  */
 #include <fcntl.h>
 #include <limits.h>
+#include <sys/utsname.h>
 
 #include "resctrl.h"
+#include "filesystems/wrappers.h"
 
 int snc_unreliable;
 
@@ -73,6 +75,78 @@ int mount_resctrlfs(void)
 	if (ret)
 		ksft_perror("mount");
 
+	return ret;
+}
+
+static bool mount_syscall_unavailable(int error)
+{
+	return error == EPERM || error == ENOSYS;
+}
+
+static bool mba_mbps_check_at_create(void)
+{
+	unsigned int major, minor;
+	struct utsname info;
+
+	if (uname(&info) || sscanf(info.release, "%u.%u", &major, &minor) != 2)
+		return false;
+
+	return major < 6 || (major == 6 && minor < 1);
+}
+
+static int mba_mount_error(const char *step, int error, bool skip)
+{
+	ksft_print_msg("%s: %s\n", step, strerror(error));
+
+	return skip ? -EOPNOTSUPP : -1;
+}
+
+/*
+ * Return a detached resctrl mount fd, -EOPNOTSUPP if prerequisites are
+ * unavailable, or -1 for other errors.
+ */
+int mount_mba_mbps(void)
+{
+	int fsfd, ret, error;
+	bool skip;
+
+	fsfd = sys_fsopen("resctrl", FSOPEN_CLOEXEC);
+	if (fsfd < 0) {
+		error = errno;
+		skip = error == ENODEV || mount_syscall_unavailable(error);
+		return mba_mount_error("fsopen resctrl", error, skip);
+	}
+
+	if (sys_fsconfig(fsfd, FSCONFIG_SET_FLAG, "mba_MBps", NULL, 0)) {
+		error = errno;
+		skip = error == EINVAL || mount_syscall_unavailable(error);
+		ret = mba_mount_error("set mba_MBps", error, skip);
+		goto out;
+	}
+
+	if (sys_fsconfig(fsfd, FSCONFIG_CMD_CREATE, NULL, NULL, 0)) {
+		error = errno;
+		/*
+		 * An LSM can deny the mount with EACCES.
+		 * Before v6.1, the capability check could run during CREATE.
+		 * On newer kernels, EINVAL here is a setup failure.
+		 */
+		skip = error == EBUSY || error == EACCES ||
+		       mount_syscall_unavailable(error) ||
+		       (error == EINVAL && mba_mbps_check_at_create());
+		ret = mba_mount_error("create resctrl mount", error, skip);
+		goto out;
+	}
+
+	ret = sys_fsmount(fsfd, FSMOUNT_CLOEXEC, 0);
+	if (ret < 0) {
+		error = errno;
+		ret = mba_mount_error("fsmount resctrl", error,
+				      mount_syscall_unavailable(error));
+	}
+
+out:
+	close(fsfd);
 	return ret;
 }
 

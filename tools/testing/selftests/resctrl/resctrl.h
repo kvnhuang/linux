@@ -97,9 +97,11 @@ struct user_params {
  *			(e.g., L3 CAT test belongs to the CAT group). Can be NULL
  * @resource:		Resource to test (e.g., MB, L3, L2, etc.)
  * @vendor_specific:	Bitmask for vendor-specific tests (can be 0 for universal tests)
+ * @manages_mount:	Test sets up and tears down its own resctrl mount
  * @disabled:		Test is disabled
  * @feature_check:	Callback to check required resctrl features
- * @run_test:		Callback to run the test
+ * @run_test:		Callback to run the test. A self-managed case may
+ *			return KSFT_SKIP when a prerequisite is unavailable.
  * @cleanup:		Callback to cleanup after the test
  */
 struct resctrl_test {
@@ -107,6 +109,7 @@ struct resctrl_test {
 	const char	*group;
 	const char	*resource;
 	unsigned int	vendor_specific;
+	bool		manages_mount;
 	bool		disabled;
 	bool		(*feature_check)(const struct resctrl_test *test);
 	int		(*run_test)(const struct resctrl_test *test,
@@ -165,6 +168,7 @@ unsigned int get_vendor(void);
 bool check_resctrlfs_support(void);
 int filter_dmesg(void);
 int get_domain_id(const char *resource, int cpu_no, int *domain_id);
+int mount_mba_mbps(void);
 int mount_resctrlfs(void);
 int umount_resctrlfs(void);
 bool resctrl_resource_exists(const char *resource);
@@ -239,6 +243,7 @@ static inline unsigned long cache_portion_size(unsigned long cache_size,
 }
 
 extern struct resctrl_test mbm_test;
+extern struct resctrl_test mba_mbps_schemata_test;
 extern struct resctrl_test mba_test;
 extern struct resctrl_test cmt_test;
 extern struct resctrl_test l3_cat_test;

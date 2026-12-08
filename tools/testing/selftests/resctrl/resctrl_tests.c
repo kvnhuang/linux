@@ -16,6 +16,7 @@ volatile int *value_sink = &sink_target;
 
 static struct resctrl_test *resctrl_tests[] = {
 	&mbm_test,
+	&mba_mbps_schemata_test,
 	&mba_test,
 	&cmt_test,
 	&l3_cat_test,
@@ -137,6 +138,15 @@ static void run_single_test(const struct resctrl_test *test, const struct user_p
 
 	if (!test_vendor_specific_check(test)) {
 		ksft_test_result_skip("Hardware does not support %s\n", test->name);
+		return;
+	}
+
+	if (test->manages_mount) {
+		ret = test->run_test(test, uparams);
+		if (ret == KSFT_SKIP)
+			ksft_test_result_skip("%s: test\n", test->name);
+		else
+			ksft_test_result(!ret, "%s: test\n", test->name);
 		return;
 	}
 
@@ -347,8 +357,14 @@ last_arg:
 	if (!check_resctrlfs_support())
 		ksft_exit_skip("resctrl FS does not exist. Enable X86_CPU_RESCTRL config option.\n");
 
-	if (umount_resctrlfs())
-		ksft_exit_skip("resctrl FS unmount failed.\n");
+	/* Only the legacy mount path needs the startup reset. */
+	for (i = 0; i < ARRAY_SIZE(resctrl_tests); i++) {
+		if (resctrl_tests[i]->disabled || resctrl_tests[i]->manages_mount)
+			continue;
+		if (umount_resctrlfs())
+			ksft_exit_skip("resctrl FS unmount failed.\n");
+		break;
+	}
 
 	filter_dmesg();
 
